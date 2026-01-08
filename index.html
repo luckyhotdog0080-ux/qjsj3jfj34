@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>숫자 맞추기 게임</title>
+
+<style>
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: linear-gradient(135deg,#74ebd5,#acb6e5);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 15px;
+  }
+  .game-box {
+    background: white;
+    width: 100%;
+    max-width: 380px;
+    padding: 20px;
+    border-radius: 18px;
+    text-align: center;
+    box-shadow: 0 15px 30px rgba(0,0,0,.25);
+  }
+  select, input {
+    width: 100%;
+    padding: 12px;
+    margin: 6px 0;
+    font-size: 16px;
+    border-radius: 10px;
+  }
+  button {
+    width: 48%;
+    padding: 12px;
+    margin: 6px 1%;
+    font-size: 16px;
+    border-radius: 12px;
+    border: none;
+    cursor: pointer;
+  }
+  .check { background:#4CAF50; color:white; }
+  .reset { background:#f44336; color:white; }
+  .sound { background:#555; color:white; width:100%; }
+  .info { font-size:14px; margin:4px 0; }
+  .history {
+    text-align:left;
+    max-height:90px;
+    overflow-y:auto;
+    border-top:1px solid #ddd;
+    margin-top:8px;
+    padding-top:5px;
+    font-size:14px;
+  }
+</style>
+</head>
+
+<body>
+
+<div class="game-box">
+  <h2>🎯 숫자 맞추기</h2>
+
+  <select id="difficulty">
+    <option value="5">쉬움 (5회)</option>
+    <option value="10" selected>보통 (10회)</option>
+    <option value="15">어려움 (15회)</option>
+  </select>
+
+  <select id="range">
+    <option value="50">1 ~ 50</option>
+    <option value="100" selected>1 ~ 100</option>
+    <option value="1000">1 ~ 1000</option>
+  </select>
+
+  <select id="timerMode">
+    <option value="off">타이머 없음</option>
+    <option value="30">30초</option>
+    <option value="60">60초</option>
+  </select>
+
+  <input type="number" id="input" placeholder="숫자 입력">
+
+  <div>
+    <button class="check" onclick="check()">확인</button>
+    <button class="reset" onclick="start()">다시 시작</button>
+  </div>
+
+  <button class="sound" onclick="toggleSound()">🔊 효과음 ON</button>
+
+  <p class="info" id="status"></p>
+  <p class="info" id="timer"></p>
+  <p class="info" id="best"></p>
+
+  <div class="history">
+    <strong>입력 기록</strong>
+    <ul id="history"></ul>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+
+  // DOM
+  const difficulty = document.getElementById("difficulty");
+  const range = document.getElementById("range");
+  const timerMode = document.getElementById("timerMode");
+  const input = document.getElementById("input");
+  const status = document.getElementById("status");
+  const timer = document.getElementById("timer");
+  const bestElem = document.getElementById("best");
+  const history = document.getElementById("history");
+  const soundBtn = document.querySelector(".sound");
+
+  // Game state
+  let answer, attempts, maxAttempts, maxRange;
+  let timeLeft, timerId;
+  let gameOver = false;
+  let soundOn = true;
+
+  // Audio
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  function resumeAudio() {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  }
+
+  function playSound(freq, dur = 150) {
+    if (!soundOn) return;
+    resumeAudio();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = freq;
+    gain.gain.value = 0.15;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    setTimeout(() => osc.stop(), dur);
+  }
+
+  function fanfare() {
+    [800, 1000, 1200].forEach((f, i) =>
+      setTimeout(() => playSound(f, 200), i * 200)
+    );
+  }
+
+  window.start = function () {
+    clearInterval(timerId);
+    gameOver = false;
+
+    maxAttempts = +difficulty.value;
+    maxRange = +range.value;
+    answer = Math.floor(Math.random() * maxRange) + 1;
+    attempts = 0;
+
+    status.textContent = `시도 횟수: 0 / ${maxAttempts}`;
+    history.innerHTML = "";
+    input.disabled = false;
+    input.value = "";
+    timer.textContent = "";
+
+    loadBest();
+    playSound(500, 200);
+    startTimer();
+  };
+
+  function startTimer() {
+    if (timerMode.value === "off") return;
+
+    timeLeft = +timerMode.value;
+    timer.textContent = `⏱ ${timeLeft}초`;
+
+    timerId = setInterval(() => {
+      if (gameOver) return;
+
+      timeLeft--;
+      timer.textContent = `⏱ ${timeLeft}초`;
+
+      if (timeLeft <= 5) playSound(1000, 80);
+      if (timeLeft <= 0) {
+        end(`⏰ 시간 초과! 정답 ${answer}`, 200);
+      }
+    }, 1000);
+  }
+
+  window.check = function () {
+    if (gameOver) return;
+
+    const n = Number(input.value);
+    if (!n || n < 1 || n > maxRange) {
+      alert(`1 ~ ${maxRange} 사이 숫자를 입력하세요`);
+      return;
+    }
+
+    attempts++;
+    status.textContent = `시도 횟수: ${attempts} / ${maxAttempts}`;
+
+    const li = document.createElement("li");
+
+    if (n < answer) {
+      li.textContent = `${n} → UP`;
+      playSound(700);
+    } else if (n > answer) {
+      li.textContent = `${n} → DOWN`;
+      playSound(300);
+    } else {
+      li.textContent = `${n} → 🎉 정답`;
+      fanfare();
+      saveBest();
+      end(`🎉 정답! (${attempts}번)`);
+    }
+
+    history.appendChild(li);
+
+    if (attempts >= maxAttempts && n !== answer) {
+      end(`💥 실패! 정답 ${answer}`, 150);
+    }
+
+    input.value = "";
+  };
+
+  function end(msg, freq) {
+    if (gameOver) return;
+    gameOver = true;
+    status.textContent = msg;
+    input.disabled = true;
+    clearInterval(timerId);
+    if (freq) playSound(freq, 400);
+  }
+
+  window.toggleSound = function () {
+    soundOn = !soundOn;
+    soundBtn.textContent = soundOn ? "🔊 효과음 ON" : "🔇 효과음 OFF";
+  };
+
+  function saveBest() {
+    const key = `best_${maxRange}_${maxAttempts}`;
+    const best = localStorage.getItem(key);
+    if (!best || attempts < best) {
+      localStorage.setItem(key, attempts);
+    }
+    loadBest();
+  }
+
+  function loadBest() {
+    const key = `best_${maxRange}_${maxAttempts}`;
+    const best = localStorage.getItem(key);
+    bestElem.textContent = best
+      ? `🏆 최고 기록: ${best}번`
+      : "🏆 최고 기록 없음";
+  }
+
+  start(); // 최초 시작
+});
+</script>
+
+</body>
+</html>
